@@ -5,16 +5,19 @@ model's prediction is not grounded in a source document.
 
 ## How it works
 
-1. The app turns the source document and prediction into lowercase words.
-2. It ignores common words such as `the`, `is`, and `and`.
-3. It checks whether each meaningful prediction word appears in the document.
-4. It calculates:
+1. The app splits the source document into overlapping word chunks.
+2. If you enter a question, it retrieves chunks that share meaningful words with that question.
+3. It turns the prediction and retrieved context into lowercase words.
+4. It ignores common words such as `the`, `is`, and `and`.
+5. It checks whether each meaningful prediction word appears in the context.
+6. It calculates:
 
    `hallucination estimate = unsupported words / meaningful prediction words * 100`
 
-This is a transparent baseline for learning. It does not understand meaning,
-dates, negation, or whether a sentence is factually true. For example,
-`happy` and `joyful` are treated as different words.
+The default chunk size is 80 words with 20 words of overlap. This is a
+transparent baseline for learning. It does not understand meaning, dates,
+negation, or whether a sentence is factually true. For example, `happy` and
+`joyful` are treated as different words.
 
 ## Run the app
 
@@ -44,3 +47,7 @@ Prediction:
 > The Eiffel Tower is in Paris and was completed in 1900.
 
 The word `1900` is not in the source, so the app flags it as unsupported.
+
+If you also enter a question, the app first selects the most relevant document
+chunks and then checks the prediction against those chunks. This adds the
+retrieval step used in a simple RAG workflow.

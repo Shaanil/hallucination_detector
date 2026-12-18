@@ -1,6 +1,12 @@
 import unittest
 
-from hallucination_detector import analyze_prediction, score_label, tokenize
+from hallucination_detector import (
+    analyze_prediction,
+    chunk_text,
+    retrieve_chunks,
+    score_label,
+    tokenize,
+)
 
 
 class HallucinationDetectorTests(unittest.TestCase):
@@ -24,6 +30,18 @@ class HallucinationDetectorTests(unittest.TestCase):
         self.assertEqual(score_label(10), "Low hallucination")
         self.assertEqual(score_label(35), "Medium hallucination")
         self.assertEqual(score_label(80), "High hallucination")
+
+    def test_chunks_have_overlapping_words(self):
+        chunks = chunk_text("one two three four five six", chunk_size=4, overlap=1)
+        self.assertEqual(chunks, ["one two three four", "four five six"])
+
+    def test_retrieve_chunks_returns_matching_chunk_first(self):
+        chunks = [
+            "Python is a programming language.",
+            "Paris is the capital of France.",
+        ]
+        result = retrieve_chunks("What is Python?", chunks, top_k=1)
+        self.assertEqual(result, ["Python is a programming language."])
 
 
 if __name__ == "__main__":

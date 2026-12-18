@@ -33,6 +33,52 @@ def meaningful_tokens(text: str) -> list[str]:
     ]
 
 
+def chunk_text(text: str, chunk_size: int = 80, overlap: int = 20) -> list[str]:
+    """Split a document into overlapping word chunks.
+
+    Overlap helps keep information together when an important sentence is near
+    the boundary between two chunks.
+    """
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than zero")
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("overlap must be at least zero and smaller than chunk_size")
+
+    words = text.split()
+    step = chunk_size - overlap
+    chunks = []
+
+    for start in range(0, len(words), step):
+        chunk = words[start:start + chunk_size]
+
+        if not chunk:
+            break
+
+        chunks.append(" ".join(chunk))
+
+        if start + chunk_size >= len(words):
+            break
+
+    return chunks
+
+
+def retrieve_chunks(query: str, chunks: list[str], top_k: int = 3) -> list[str]:
+    """Return chunks with the most meaningful words in common with a query."""
+    if top_k <= 0:
+        return []
+
+    query_words = set(meaningful_tokens(query))
+    scored_chunks = []
+
+    for chunk in chunks:
+        chunk_words = set(meaningful_tokens(chunk))
+        matching_words = query_words & chunk_words
+        scored_chunks.append((len(matching_words), chunk))
+
+    scored_chunks.sort(key=lambda item: item[0], reverse=True)
+    return [chunk for score, chunk in scored_chunks[:top_k] if score > 0]
+
+
 def analyze_prediction(document: str, prediction: str) -> dict:
     """Compare prediction words with words in the source document.
 
@@ -65,3 +111,24 @@ def score_label(score: float) -> str:
     if score <= 50:
         return "Medium hallucination"
     return "High hallucination"
+
+
+def chunk_text(text: str, chunk_size: int = 80, overlap: int = 20) -> list[str]:
+    """Split text into overlapping word chunks."""
+    words = text.split()
+    chunks = []
+
+    step = chunk_size - overlap
+
+    for start in range(0, len(words), step):
+        chunk = words[start:start + chunk_size]
+
+        if not chunk:
+            break
+
+        chunks.append(" ".join(chunk))
+
+        if start + chunk_size >= len(words):
+            break
+
+    return chunks
