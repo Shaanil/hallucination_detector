@@ -1,4 +1,8 @@
+import os
+
 import streamlit as st
+
+from ai_generation import generate_answer
 
 from hallucination_detector import (
     analyze_prediction,
@@ -12,10 +16,7 @@ from hallucination_detector import (
 st.set_page_config(page_title="Simple Hallucination Detector", page_icon="🔎")
 
 st.title("🔎 Simple Hallucination Detector")
-st.write(
-    "Paste a source document and a model prediction. The app checks how many "
-    "meaningful prediction words also appear in the document."
-)
+st.write("Retrieve document context, generate an answer, and check its grounding.")
 
 st.info(
     "This is a learning project. It is a word-overlap estimate, not a complete "
@@ -31,15 +32,15 @@ document = st.text_area(
 )
 
 prediction = st.text_area(
-    "2. Paste the predicted tokens or generated answer",
+    "2. Optional manual prediction or answer",
     height=160,
-    placeholder="Example: The Eiffel Tower is in Paris and was completed in 1900.",
+    placeholder="Use this when you do not have an API key yet.",
 )
 
 question = st.text_input(
-    "Optional question or topic",
+    "3. Question",
     placeholder="Example: When was the Eiffel Tower completed?",
-    help="If provided, the app retrieves the most relevant document chunks first.",
+    help="The app retrieves context for this question before generating an answer.",
 )
 
 search_method = st.radio(
@@ -49,9 +50,23 @@ search_method = st.radio(
     help="TF-IDF is a simple local vector method that does not need an API key.",
 )
 
-if st.button("Analyze prediction", type="primary"):
-    if not document.strip() or not prediction.strip():
-        st.warning("Please provide both a source document and a prediction.")
+with st.sidebar:
+    st.header("AI settings")
+    api_key = st.text_input(
+        "OpenAI API key",
+        value=os.getenv("OPENAI_API_KEY", ""),
+        type="password",
+        help="Keep this key private. You can also set OPENAI_API_KEY in your terminal.",
+    )
+    model = st.text_input(
+        "Model",
+        value=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        help="Change this if your account uses another model.",
+    )
+
+if st.button("Generate answer and check it", type="primary"):
+    if not document.strip() or not question.strip():
+        st.warning("Please provide both a source document and a question.")
     else:
         chunks = chunk_text(document)
         if question.strip() and search_method == "Vector search (TF-IDF)":
@@ -60,9 +75,40 @@ if st.button("Analyze prediction", type="primary"):
             retrieved_chunks = retrieve_chunks(question, chunks)
         else:
             retrieved_chunks = chunks
-        comparison_context = "\n\n".join(retrieved_chunks) or document
-        result = analyze_prediction(comparison_context, prediction)
+
+        if not retrieved_chunks:
+            st.error("No relevant context was found. Try a different question.")
+            st.stop()
+
+        # Only retrieved chunks are sent to the generator and the checker.
+        comparison_context = "\n\n".join(retrieved_chunks)
+
+        if api_key.strip():
+            with st.spinner("Generating an answer from the retrieved context..."):
+                try:
+                    answer = generate_answer(
+                        question,
+                        comparison_context,
+                        api_key=api_key.strip(),
+                        model=model.strip() or None,
+                    )
+                except Exception as error:
+                    st.error(f"AI generation failed: {error}")
+                    st.stop()
+            answer_title = "AI-generated answer"
+        elif prediction.strip():
+            answer = prediction
+            answer_title = "Manual prediction"
+            st.info("No API key was provided, so the pasted prediction was checked instead.")
+        else:
+            st.warning("Add an OpenAI API key or paste a manual prediction.")
+            st.stop()
+
+        result = analyze_prediction(comparison_context, answer)
         score = result["hallucination_score"]
+
+        st.subheader(answer_title)
+        st.write(answer)
 
         st.subheader("Result")
         first, second, third = st.columns(3)

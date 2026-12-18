@@ -6,10 +6,10 @@ model's prediction is not grounded in a source document.
 ## How it works
 
 1. The app splits the source document into overlapping word chunks.
-2. If you enter a question, it retrieves relevant chunks using keyword search or simple TF-IDF vector search.
-3. It turns the prediction and retrieved context into lowercase words.
-4. It ignores common words such as `the`, `is`, and `and`.
-5. It checks whether each meaningful prediction word appears in the context.
+2. It retrieves relevant chunks using keyword search or simple TF-IDF vector search.
+3. It sends only those retrieved chunks and the question to the AI model.
+4. It checks the generated answer against only those same retrieved chunks.
+5. It ignores common words such as `the`, `is`, and `and`.
 6. It calculates:
 
    `hallucination estimate = unsupported words / meaningful prediction words * 100`
@@ -31,6 +31,20 @@ neural embedding model: `happy` and `joyful` are still different words.
 Neural embeddings such as Sentence Transformers could be added later, but this
 local TF-IDF version is easier to understand and runs without an API key.
 
+## Complete RAG flow
+
+The app now follows this flow:
+
+```text
+Document -> chunks -> relevant chunks -> AI answer -> grounding check
+                              ^              |
+                              |              |
+                           question --------+
+```
+
+The hallucination check receives only the retrieved context. The full document
+is not used to give the answer a second source of information.
+
 ## Run the app
 
 ```bash
@@ -41,6 +55,19 @@ streamlit run app.py
 ```
 
 Then open the local address shown by Streamlit in your browser.
+
+## Enable AI answer generation
+
+The AI step uses the OpenAI API. Set an API key before starting Streamlit:
+
+```bash
+export OPENAI_API_KEY="your-api-key"
+streamlit run app.py
+```
+
+You can also enter the key in the sidebar while the app is running. Never
+commit an API key to the project. Without a key, paste a manual prediction and
+the app will still run retrieval and hallucination checking.
 
 ## Run the tests
 

@@ -1,5 +1,7 @@
 import unittest
+from unittest.mock import patch
 
+from ai_generation import build_generation_prompt, generate_answer
 from hallucination_detector import (
     analyze_prediction,
     chunk_text,
@@ -51,6 +53,17 @@ class HallucinationDetectorTests(unittest.TestCase):
         ]
         result = retrieve_chunks_vector("What is the capital of France?", chunks, top_k=1)
         self.assertEqual(result, ["Paris is the capital of France."])
+
+    def test_generation_prompt_contains_question_and_context(self):
+        prompt = build_generation_prompt("Who created Python?", "Guido created Python.")
+        self.assertIn("Who created Python?", prompt)
+        self.assertIn("Guido created Python.", prompt)
+        self.assertIn("only the CONTEXT", prompt)
+
+    def test_generation_requires_an_api_key(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(ValueError):
+                generate_answer("Question", "Context", api_key="")
 
 
 if __name__ == "__main__":
