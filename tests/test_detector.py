@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from ai_generation import build_generation_prompt, generate_answer
+from claim_checker import check_claims, claim_hallucination_score, split_into_claims
 from hallucination_detector import (
     analyze_prediction,
     chunk_text,
@@ -64,6 +65,24 @@ class HallucinationDetectorTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(ValueError):
                 generate_answer("Question", "Context", api_key="")
+
+    def test_answer_is_split_into_claims(self):
+        self.assertEqual(
+            split_into_claims("Python is a language. It is popular!"),
+            ["Python is a language.", "It is popular!"],
+        )
+
+    def test_claim_with_new_number_is_flagged(self):
+        def fake_ranker(claim, chunks, top_k=1):
+            return [(chunks[0], 0.9)]
+
+        results = check_claims(
+            "Python was created in 1995.",
+            "Python was created in 1991.",
+            ranker=fake_ranker,
+        )
+        self.assertEqual(results[0]["status"], "Possible hallucination")
+        self.assertEqual(claim_hallucination_score(results), 100.0)
 
 
 if __name__ == "__main__":

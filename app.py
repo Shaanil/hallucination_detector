@@ -3,6 +3,7 @@ import os
 import streamlit as st
 
 from ai_generation import generate_answer
+from claim_checker import check_claims, claim_hallucination_score
 
 from hallucination_detector import (
     analyze_prediction,
@@ -11,6 +12,7 @@ from hallucination_detector import (
     retrieve_chunks_vector,
     score_label,
 )
+from semantic_retrieval import retrieve_chunks_semantic
 
 
 st.set_page_config(page_title="Simple Hallucination Detector", page_icon="🔎")
@@ -45,9 +47,13 @@ question = st.text_input(
 
 search_method = st.radio(
     "Retrieval method",
-    ["Keyword search", "Vector search (TF-IDF)"],
+    [
+        "Semantic embeddings",
+        "Keyword search",
+        "Vector search (TF-IDF)",
+    ],
     horizontal=True,
-    help="TF-IDF is a simple local vector method that does not need an API key.",
+    help="Semantic embeddings understand meaning better than keyword search.",
 )
 
 with st.sidebar:
@@ -69,12 +75,16 @@ if st.button("Generate answer and check it", type="primary"):
         st.warning("Please provide both a source document and a question.")
     else:
         chunks = chunk_text(document)
-        if question.strip() and search_method == "Vector search (TF-IDF)":
+        if search_method == "Semantic embeddings":
+            try:
+                retrieved_chunks = retrieve_chunks_semantic(question, chunks)
+            except ImportError:
+                st.error("Install the embedding libraries with: pip install -r requirements.txt")
+                st.stop()
+        elif search_method == "Vector search (TF-IDF)":
             retrieved_chunks = retrieve_chunks_vector(question, chunks)
-        elif question.strip():
-            retrieved_chunks = retrieve_chunks(question, chunks)
         else:
-            retrieved_chunks = chunks
+            retrieved_chunks = retrieve_chunks(question, chunks)
 
         if not retrieved_chunks:
             st.error("No relevant context was found. Try a different question.")
@@ -105,6 +115,8 @@ if st.button("Generate answer and check it", type="primary"):
             st.stop()
 
         result = analyze_prediction(comparison_context, answer)
+        claim_results = check_claims(answer, comparison_context)
+        claim_score = claim_hallucination_score(claim_results)
         score = result["hallucination_score"]
 
         st.subheader(answer_title)
@@ -116,6 +128,22 @@ if st.button("Generate answer and check it", type="primary"):
         second.metric("Supported words", result["supported_count"])
         third.metric("Unsupported words", result["unsupported_count"])
         st.progress(int(score), text=score_label(score))
+
+        st.subheader("Claim-level grounding")
+        st.metric("Claims needing review", f"{claim_score}%")
+        st.dataframe(
+            [
+                {
+                    "Claim": item["claim"],
+                    "Status": item["status"],
+                    "Similarity": item["similarity"],
+                    "Reason": item["reason"],
+                }
+                for item in claim_results
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
 
         if question.strip():
             st.subheader("Retrieved context")

@@ -6,10 +6,10 @@ model's prediction is not grounded in a source document.
 ## How it works
 
 1. The app splits the source document into overlapping word chunks.
-2. It retrieves relevant chunks using keyword search or simple TF-IDF vector search.
+2. It retrieves relevant chunks using semantic embeddings, keyword search, or simple TF-IDF vector search.
 3. It sends only those retrieved chunks and the question to the AI model.
-4. It checks the generated answer against only those same retrieved chunks.
-5. It ignores common words such as `the`, `is`, and `and`.
+4. It checks each answer claim against only those same retrieved chunks.
+5. It ignores common words such as `the`, `is`, and `and` for the original baseline score.
 6. It calculates:
 
    `hallucination estimate = unsupported words / meaningful prediction words * 100`
@@ -28,8 +28,9 @@ uses cosine similarity to rank them. TF-IDF gives more weight to words that are
 rare across the document. This is a real vector-search idea, but it is not a
 neural embedding model: `happy` and `joyful` are still different words.
 
-Neural embeddings such as Sentence Transformers could be added later, but this
-local TF-IDF version is easier to understand and runs without an API key.
+The app now includes Sentence Transformers for semantic embeddings. TF-IDF is
+still available as a simpler comparison method. The first semantic search may
+download the embedding model and cache it locally.
 
 ## Complete RAG flow
 
@@ -44,6 +45,11 @@ Document -> chunks -> relevant chunks -> AI answer -> grounding check
 
 The hallucination check receives only the retrieved context. The full document
 is not used to give the answer a second source of information.
+
+The claim checker reports `Supported`, `Uncertain`, or `Possible hallucination`.
+It uses semantic similarity and separately flags numbers that do not appear in
+the retrieved context. These are warnings for review, not mathematical proof
+that a claim is true or false.
 
 ## Run the app
 
