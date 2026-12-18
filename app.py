@@ -33,16 +33,17 @@ document = st.text_area(
     placeholder="Example: The Eiffel Tower is in Paris and was completed in 1889.",
 )
 
-prediction = st.text_area(
-    "2. Optional manual prediction or answer",
-    height=160,
-    placeholder="Use this when you do not have an API key yet.",
+question = st.text_area(
+    "2. Prompt or question",
+    height=100,
+    placeholder="Example: When was the Eiffel Tower completed?",
+    help="Enter the question or prompt that produced the LLM response.",
 )
 
-question = st.text_input(
-    "3. Question",
-    placeholder="Example: When was the Eiffel Tower completed?",
-    help="The app retrieves context for this question before generating an answer.",
+prediction = st.text_area(
+    "3. LLM response to check",
+    height=160,
+    placeholder="Paste the response produced by your LLM here.",
 )
 
 search_method = st.radio(
@@ -70,7 +71,7 @@ with st.sidebar:
         help="Change this if your account uses another model.",
     )
 
-if st.button("Generate answer and check it", type="primary"):
+if st.button("Check response (generate if blank)", type="primary"):
     if not document.strip() or not question.strip():
         st.warning("Please provide both a source document and a question.")
     else:
@@ -93,7 +94,12 @@ if st.button("Generate answer and check it", type="primary"):
         # Only retrieved chunks are sent to the generator and the checker.
         comparison_context = "\n\n".join(retrieved_chunks)
 
-        if api_key.strip():
+        # Prefer the manually pasted response. This makes it possible to test
+        # answers from any LLM, not only the OpenAI integration.
+        if prediction.strip():
+            answer = prediction
+            answer_title = "Manual LLM response"
+        elif api_key.strip():
             with st.spinner("Generating an answer from the retrieved context..."):
                 try:
                     answer = generate_answer(
@@ -106,12 +112,8 @@ if st.button("Generate answer and check it", type="primary"):
                     st.error(f"AI generation failed: {error}")
                     st.stop()
             answer_title = "AI-generated answer"
-        elif prediction.strip():
-            answer = prediction
-            answer_title = "Manual prediction"
-            st.info("No API key was provided, so the pasted prediction was checked instead.")
         else:
-            st.warning("Add an OpenAI API key or paste a manual prediction.")
+            st.warning("Paste an LLM response or add an OpenAI API key to generate one.")
             st.stop()
 
         result = analyze_prediction(comparison_context, answer)

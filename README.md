@@ -72,8 +72,14 @@ streamlit run app.py
 ```
 
 You can also enter the key in the sidebar while the app is running. Never
-commit an API key to the project. Without a key, paste a manual prediction and
-the app will still run retrieval and hallucination checking.
+commit an API key to the project. You can also manually enter all three parts:
+
+1. Source document
+2. Prompt or question
+3. LLM response
+
+The app will check the manually pasted response against the retrieved context.
+If the response field is empty, it can generate an answer using the OpenAI key.
 
 ## Run the tests
 
