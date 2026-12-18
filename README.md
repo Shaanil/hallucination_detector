@@ -6,7 +6,7 @@ model's prediction is not grounded in a source document.
 ## How it works
 
 1. The app splits the source document into overlapping word chunks.
-2. If you enter a question, it retrieves chunks that share meaningful words with that question.
+2. If you enter a question, it retrieves relevant chunks using keyword search or simple TF-IDF vector search.
 3. It turns the prediction and retrieved context into lowercase words.
 4. It ignores common words such as `the`, `is`, and `and`.
 5. It checks whether each meaningful prediction word appears in the context.
@@ -18,6 +18,18 @@ The default chunk size is 80 words with 20 words of overlap. This is a
 transparent baseline for learning. It does not understand meaning, dates,
 negation, or whether a sentence is factually true. For example, `happy` and
 `joyful` are treated as different words.
+
+## Keyword search and vector search
+
+Keyword search counts words shared by the question and each chunk.
+
+Vector search converts the question and chunks into small TF-IDF vectors, then
+uses cosine similarity to rank them. TF-IDF gives more weight to words that are
+rare across the document. This is a real vector-search idea, but it is not a
+neural embedding model: `happy` and `joyful` are still different words.
+
+Neural embeddings such as Sentence Transformers could be added later, but this
+local TF-IDF version is easier to understand and runs without an API key.
 
 ## Run the app
 

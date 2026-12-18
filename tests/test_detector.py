@@ -4,6 +4,7 @@ from hallucination_detector import (
     analyze_prediction,
     chunk_text,
     retrieve_chunks,
+    retrieve_chunks_vector,
     score_label,
     tokenize,
 )
@@ -42,6 +43,14 @@ class HallucinationDetectorTests(unittest.TestCase):
         ]
         result = retrieve_chunks("What is Python?", chunks, top_k=1)
         self.assertEqual(result, ["Python is a programming language."])
+
+    def test_vector_retrieval_returns_most_relevant_chunk(self):
+        chunks = [
+            "Python is a programming language.",
+            "Paris is the capital of France.",
+        ]
+        result = retrieve_chunks_vector("What is the capital of France?", chunks, top_k=1)
+        self.assertEqual(result, ["Paris is the capital of France."])
 
 
 if __name__ == "__main__":

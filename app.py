@@ -4,6 +4,7 @@ from hallucination_detector import (
     analyze_prediction,
     chunk_text,
     retrieve_chunks,
+    retrieve_chunks_vector,
     score_label,
 )
 
@@ -41,12 +42,24 @@ question = st.text_input(
     help="If provided, the app retrieves the most relevant document chunks first.",
 )
 
+search_method = st.radio(
+    "Retrieval method",
+    ["Keyword search", "Vector search (TF-IDF)"],
+    horizontal=True,
+    help="TF-IDF is a simple local vector method that does not need an API key.",
+)
+
 if st.button("Analyze prediction", type="primary"):
     if not document.strip() or not prediction.strip():
         st.warning("Please provide both a source document and a prediction.")
     else:
         chunks = chunk_text(document)
-        retrieved_chunks = retrieve_chunks(question, chunks) if question.strip() else chunks
+        if question.strip() and search_method == "Vector search (TF-IDF)":
+            retrieved_chunks = retrieve_chunks_vector(question, chunks)
+        elif question.strip():
+            retrieved_chunks = retrieve_chunks(question, chunks)
+        else:
+            retrieved_chunks = chunks
         comparison_context = "\n\n".join(retrieved_chunks) or document
         result = analyze_prediction(comparison_context, prediction)
         score = result["hallucination_score"]

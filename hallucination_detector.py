@@ -7,6 +7,7 @@ external fact checking.
 """
 
 import re
+import math
 from collections import Counter
 
 
@@ -74,6 +75,62 @@ def retrieve_chunks(query: str, chunks: list[str], top_k: int = 3) -> list[str]:
         chunk_words = set(meaningful_tokens(chunk))
         matching_words = query_words & chunk_words
         scored_chunks.append((len(matching_words), chunk))
+
+    scored_chunks.sort(key=lambda item: item[0], reverse=True)
+    return [chunk for score, chunk in scored_chunks[:top_k] if score > 0]
+
+
+def retrieve_chunks_vector(query: str, chunks: list[str], top_k: int = 3) -> list[str]:
+    """Retrieve chunks with simple TF-IDF vectors and cosine similarity.
+
+    This is a small, local vector-search implementation. It is not a neural
+    embedding model, but it shows the main idea without an API key or database.
+    Rare words receive more weight than words repeated in many chunks.
+    """
+    if top_k <= 0 or not chunks:
+        return []
+
+    query_words = meaningful_tokens(query)
+    if not query_words:
+        return []
+
+    chunk_words = [meaningful_tokens(chunk) for chunk in chunks]
+    documents = [query_words] + chunk_words
+    document_frequency = Counter(
+        word
+        for words in documents
+        for word in set(words)
+    )
+    document_count = len(documents)
+
+    def make_vector(words: list[str]) -> dict[str, float]:
+        word_counts = Counter(words)
+        vector = {}
+
+        for word, count in word_counts.items():
+            inverse_document_frequency = math.log(
+                (1 + document_count) / (1 + document_frequency[word])
+            ) + 1
+            vector[word] = (count / len(words)) * inverse_document_frequency
+
+        return vector
+
+    query_vector = make_vector(query_words)
+    query_length = math.sqrt(sum(value * value for value in query_vector.values()))
+    scored_chunks = []
+
+    for chunk, words in zip(chunks, chunk_words):
+        if not words:
+            continue
+
+        chunk_vector = make_vector(words)
+        chunk_length = math.sqrt(sum(value * value for value in chunk_vector.values()))
+        dot_product = sum(
+            query_vector.get(word, 0.0) * value
+            for word, value in chunk_vector.items()
+        )
+        similarity = dot_product / (query_length * chunk_length)
+        scored_chunks.append((similarity, chunk))
 
     scored_chunks.sort(key=lambda item: item[0], reverse=True)
     return [chunk for score, chunk in scored_chunks[:top_k] if score > 0]
