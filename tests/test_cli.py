@@ -1,0 +1,25 @@
+import json
+
+from hallucination_detector.cli import main
+
+
+def test_cli_verify_json(capsys):
+    exit_code = main([
+        "verify",
+        "--source",
+        "fixtures/sample_source.txt",
+        "--answer",
+        "fixtures/sample_answer.txt",
+        "--mode",
+        "mock",
+        "--json",
+    ])
+    assert exit_code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["provider"] == "mock"
+
+
+def test_cli_invalid_path_returns_error(capsys):
+    exit_code = main(["verify", "--source", "missing.txt", "--answer", "missing.txt"])
+    assert exit_code == 2
+    assert "does not exist" in capsys.readouterr().err

@@ -1,0 +1,4 @@
+The Hallucination Detector project uses a deterministic-first verification pipeline.
+The sample project was created for learning Python and supports an offline mock mode.
+The example budget is USD 100.00 and the target accuracy is 95.0%.
+The review date is 2025-03-15.

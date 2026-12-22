@@ -1,0 +1,3 @@
+The project uses a deterministic-first verification pipeline.
+It supports an offline mock mode for learning Python.
+The example budget is USD 100.00.

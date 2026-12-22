@@ -1,104 +1,96 @@
-# Simple Hallucination Detector
+# Hallucination Detector MVP
 
-A beginner-friendly Python and Streamlit project that estimates how much of a
-model's prediction is not grounded in a source document.
+Deterministic-first claim verification for an LLM answer. Given a source
+document and an answer, the project splits the answer into claims, runs exact
+checks for dates/numbers/currencies/units/percentages/negation, and returns a
+typed verdict for every claim.
 
-## How it works
-
-1. The app splits the source document into overlapping word chunks.
-2. It retrieves relevant chunks using semantic embeddings, keyword search, or simple TF-IDF vector search.
-3. It sends only those retrieved chunks and the question to the AI model.
-4. It checks each answer claim against only those same retrieved chunks.
-5. It ignores common words such as `the`, `is`, and `and` for the original baseline score.
-6. It calculates:
-
-   `hallucination estimate = unsupported words / meaningful prediction words * 100`
-
-The default chunk size is 80 words with 20 words of overlap. This is a
-transparent baseline for learning. It does not understand meaning, dates,
-negation, or whether a sentence is factually true. For example, `happy` and
-`joyful` are treated as different words.
-
-## Keyword search and vector search
-
-Keyword search counts words shared by the question and each chunk.
-
-Vector search converts the question and chunks into small TF-IDF vectors, then
-uses cosine similarity to rank them. TF-IDF gives more weight to words that are
-rare across the document. This is a real vector-search idea, but it is not a
-neural embedding model: `happy` and `joyful` are still different words.
-
-The app now includes Sentence Transformers for semantic embeddings. TF-IDF is
-still available as a simpler comparison method. The first semantic search may
-download the embedding model and cache it locally.
-
-## Complete RAG flow
-
-The app now follows this flow:
+## Architecture
 
 ```text
-Document -> chunks -> relevant chunks -> AI answer -> grounding check
-                              ^              |
-                              |              |
-                           question --------+
+source + answer
+       |
+       v
+  split_claims()
+       |
+       v
+ deterministic checks (Decimal, dates, units, polarity)
+       |
+       +--> MockVerifier (offline default)
+       |
+       +--> OpenAICompatibleVerifier (optional, JSON-only)
+       |
+       v
+ SQLite claim cache -> VerificationReport
 ```
 
-The hallucination check receives only the retrieved context. The full document
-is not used to give the answer a second source of information.
+The mock mode is deterministic, offline, and requires no API key. It is the
+default so tests and local learning are reproducible. An optional model is a
+second opinion, not the only source of truth; conflicts or low confidence are
+routed to `NEEDS_REVIEW`.
 
-The claim checker reports `Supported`, `Uncertain`, or `Possible hallucination`.
-It uses semantic similarity and separately flags numbers that do not appear in
-the retrieved context. These are warnings for review, not mathematical proof
-that a claim is true or false.
+## Install and offline quickstart
 
-## Run the app
+Python 3.10 or newer is required.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
-streamlit run app.py
+python -m pip install -e .
+
+hallucination-detector verify \
+  --source fixtures/sample_source.txt \
+  --answer fixtures/sample_answer.txt \
+  --mode mock
 ```
 
-Then open the local address shown by Streamlit in your browser.
-
-## Enable AI answer generation
-
-The AI step uses the OpenAI API. Set an API key before starting Streamlit:
+The same command can print machine-readable JSON:
 
 ```bash
-export OPENAI_API_KEY="your-api-key"
-streamlit run app.py
+hallucination-detector verify \
+  --source fixtures/sample_source.txt \
+  --answer fixtures/sample_answer.txt \
+  --mode mock --json
 ```
 
-You can also enter the key in the sidebar while the app is running. Never
-commit an API key to the project. You can also manually enter all three parts:
+## API
 
-1. Source document
-2. Prompt or question
-3. LLM response
-
-The app will check the manually pasted response against the retrieved context.
-If the response field is empty, it can generate an answer using the OpenAI key.
-
-## Run the tests
+Install the optional API dependencies:
 
 ```bash
-python -m unittest discover -s tests -v
+python -m pip install -e '.[api]'
+uvicorn api.main:app --reload
 ```
 
-## Example
+Then call:
 
-Source document:
+```bash
+curl -X POST http://127.0.0.1:8000/verify \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"Paris is the capital of France.","answer":"Paris is the capital of France.","mode":"mock"}'
+```
 
-> The Eiffel Tower is in Paris and was completed in 1889.
+Health is available at `GET /health`.
 
-Prediction:
+## Evaluation
 
-> The Eiffel Tower is in Paris and was completed in 1900.
+The golden set contains grounded claims, negations, currency/unit/rounding
+mismatches, dates, out-of-context quotes, prompt-injection text, and
+conflicting source paragraphs:
 
-The word `1900` is not in the source, so the app flags it as unsupported.
+```bash
+hallucination-detector eval --dataset evals/golden_set.jsonl --mode mock
+pytest tests/test_fail_cases.py -v
+```
 
-If you also enter a question, the app first selects the most relevant document
-chunks and then checks the prediction against those chunks. This adds the
-retrieval step used in a simple RAG workflow.
+Evaluation treats `CONTRADICTED` and `UNSUPPORTED` as the positive error class
+for precision, recall, and false-positive rate. Exact per-label accuracy is
+also reported.
+
+## Limitations and next steps
+
+- This MVP is not a full natural-language inference system.
+- Semantic paraphrases can be routed to `NEEDS_REVIEW` by the mock provider.
+- It does not understand source authority, chronology, tables, or arithmetic expressions.
+- The optional provider is OpenAI-compatible but intentionally not exercised in tests.
+- A future version can add a sentence-embedding retriever and an NLI reranker.
