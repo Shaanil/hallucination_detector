@@ -18,6 +18,10 @@ api = [
     "fastapi",
     "uvicorn",
 ]
+documents = [
+    "pypdf",
+    "python-docx",
+]
 
 [project.scripts]
 hallucination-detector = "hallucination_detector.cli:main"

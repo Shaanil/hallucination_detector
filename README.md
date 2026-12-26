@@ -44,6 +44,15 @@ hallucination-detector verify \
   --mode mock
 ```
 
+The CLI automatically reads `.txt`, Markdown, CSV, and HTML files. Install the
+optional document dependencies for PDF and DOCX support:
+
+```bash
+python -m pip install -e '.[documents]'
+```
+
+Then use the same `--source` option with a `.pdf` or `.docx` file.
+
 The same command can print machine-readable JSON:
 
 ```bash
@@ -92,5 +101,6 @@ also reported.
 - This MVP is not a full natural-language inference system.
 - Semantic paraphrases can be routed to `NEEDS_REVIEW` by the mock provider.
 - It does not understand source authority, chronology, tables, or arithmetic expressions.
+- PDF and DOCX extraction depends on the quality of the source file's text layer.
 - The optional provider is OpenAI-compatible but intentionally not exercised in tests.
 - A future version can add a sentence-embedding retriever and an NLI reranker.

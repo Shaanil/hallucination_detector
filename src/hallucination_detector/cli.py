@@ -9,15 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from .cache import VerificationCache
+from .loaders import load_document
 from .schemas import VerdictLabel
 from .verifier import verify_text
 
 
 def _read_text(path: str) -> str:
-    file_path = Path(path)
-    if not file_path.is_file():
-        raise ValueError(f"File does not exist: {path}")
-    return file_path.read_text(encoding="utf-8")
+    return load_document(path)
 
 
 def _build_parser() -> argparse.ArgumentParser:
