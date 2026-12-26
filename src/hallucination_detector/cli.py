@@ -53,6 +53,11 @@ def _verify_command(args: argparse.Namespace) -> int:
         print(f"provider={report.provider} model={report.model} latency_ms={report.latency_ms}")
         for verdict in report.verdicts:
             print(f"[{verdict.label.value}] {verdict.claim.text} :: {verdict.reason}")
+            for evidence in verdict.evidence:
+                location = ""
+                if evidence.start_char is not None and evidence.end_char is not None:
+                    location = f" ({evidence.start_char}:{evidence.end_char})"
+                print(f"  evidence{location}: {evidence.quote or '[no quote]'}")
         print(f"summary={json.dumps(report.summary, sort_keys=True)}")
 
     if args.fail_on_contradiction and report.summary.get(VerdictLabel.CONTRADICTED.value, 0) > 0:
@@ -71,6 +76,10 @@ def _evaluate_records(records: list[dict[str, Any]], mode: str, db_path: str | N
         reports.append((record, report))
 
     total = correct = tp = fp = fn = tn = 0
+    per_label = {
+        label.value: {"expected": 0, "predicted": 0, "correct": 0}
+        for label in VerdictLabel
+    }
     for record, report in reports:
         expected = record.get("expected", [])
         predicted = [verdict.label.value for verdict in report.verdicts]
@@ -82,6 +91,12 @@ def _evaluate_records(records: list[dict[str, Any]], mode: str, db_path: str | N
             predicted_positive = _positive(predicted_label)
             total += 1
             correct += expected_label == predicted_label
+            if expected_label in per_label:
+                per_label[expected_label]["expected"] += 1
+            if predicted_label in per_label:
+                per_label[predicted_label]["predicted"] += 1
+            if expected_label == predicted_label and expected_label in per_label:
+                per_label[expected_label]["correct"] += 1
             tp += expected_positive and predicted_positive
             fp += not expected_positive and predicted_positive
             fn += expected_positive and not predicted_positive
@@ -101,6 +116,7 @@ def _evaluate_records(records: list[dict[str, Any]], mode: str, db_path: str | N
         "precision": round(tp / (tp + fp), 4) if tp + fp else 0.0,
         "recall": round(tp / (tp + fn), 4) if tp + fn else 0.0,
         "false_positive_rate": round(fp / (fp + tn), 4) if fp + tn else 0.0,
+        "per_label": per_label,
         "cache_hit_rate": round(cache_stats["hits"] / (cache_stats["hits"] + cache_stats["misses"]), 4) if cache_stats["hits"] + cache_stats["misses"] else 0.0,
         "cache": cache_stats,
         "mean_latency_ms": round(sum(report.latency_ms for _, report in reports) / len(reports), 3) if reports else 0.0,
