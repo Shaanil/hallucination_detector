@@ -1,0 +1,11 @@
+.git
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+*.sqlite
+*.sqlite3
+*.db
+tests
+evals
+fixtures

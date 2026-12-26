@@ -64,6 +64,30 @@ hallucination-detector verify \
 The embedding database stores source hashes, chunk offsets, and vectors. It
 does not store API keys.
 
+## Free self-hosted API hardening
+
+The API includes free, local-only production basics:
+
+- `HALLUCINATION_API_KEY` enables constant-time API-key authentication.
+- A sliding-window limiter allows 60 verification requests per client per minute.
+- `GET /metrics` exposes dependency-free Prometheus-compatible counters.
+- Logs are emitted as JSON to standard output.
+- `Dockerfile` runs Uvicorn as a non-root user with a health check.
+
+Run locally with Docker:
+
+```bash
+docker build -t hallucination-detector .
+docker run --rm -p 8000:8000 \
+  -e HALLUCINATION_API_KEY=change-me \
+  hallucination-detector
+```
+
+Then send `X-API-Key: change-me` with requests to `/verify`. If the API key is
+unset, authentication remains disabled for local development. The limiter and
+metrics are process-local; use a shared Redis/Prometheus deployment when
+running multiple replicas.
+
 The CLI automatically reads `.txt`, Markdown, CSV, and HTML files. Install the
 optional document dependencies for PDF and DOCX support:
 
@@ -125,5 +149,6 @@ also reported.
 - PDF and DOCX extraction depends on the quality of the source file's text layer.
 - The SQLite embedding index is suitable for a small deployment; larger systems should use a managed vector store and external observability.
 - Semantic similarity improves retrieval but does not prove entailment by itself.
+- The free rate limiter is intentionally single-process and resets on restart.
 - The optional provider is OpenAI-compatible but intentionally not exercised in tests.
 - A future version can add a sentence-embedding retriever and an NLI reranker.
