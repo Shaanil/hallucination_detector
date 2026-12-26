@@ -37,3 +37,24 @@ def test_cli_invalid_path_returns_error(capsys):
     exit_code = main(["verify", "--source", "missing.txt", "--answer", "missing.txt"])
     assert exit_code == 2
     assert "does not exist" in capsys.readouterr().err
+
+
+def test_cli_reports_missing_optional_embeddings_cleanly(capsys, monkeypatch):
+    def fail_backend(*args, **kwargs):
+        raise RuntimeError("embedding dependency missing")
+
+    monkeypatch.setattr(
+        "hallucination_detector.verifier.SentenceTransformerBackend",
+        fail_backend,
+    )
+    exit_code = main([
+        "verify",
+        "--source",
+        "fixtures/sample_source.txt",
+        "--answer",
+        "fixtures/sample_answer.txt",
+        "--retrieval",
+        "semantic",
+    ])
+    assert exit_code == 2
+    assert "embedding dependency missing" in capsys.readouterr().err

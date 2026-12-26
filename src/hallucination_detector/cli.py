@@ -27,6 +27,9 @@ def _build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--answer", required=True)
     verify.add_argument("--mode", choices=("mock", "openai"), default="mock")
     verify.add_argument("--db")
+    verify.add_argument("--retrieval", choices=("full", "semantic"), default="full")
+    verify.add_argument("--top-k", type=int, default=3)
+    verify.add_argument("--embedding-db")
     verify.add_argument("--json", action="store_true")
     verify.add_argument("--fail-on-contradiction", action="store_true")
 
@@ -34,14 +37,25 @@ def _build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--dataset", required=True)
     evaluate.add_argument("--mode", choices=("mock", "openai"), default="mock")
     evaluate.add_argument("--db")
+    evaluate.add_argument("--retrieval", choices=("full", "semantic"), default="full")
+    evaluate.add_argument("--top-k", type=int, default=3)
+    evaluate.add_argument("--embedding-db")
     evaluate.add_argument("--out")
     return parser
 
 
 def _verify_command(args: argparse.Namespace) -> int:
     try:
-        report = verify_text(_read_text(args.source), _read_text(args.answer), mode=args.mode, db_path=args.db)
-    except (OSError, ValueError) as error:
+        report = verify_text(
+            _read_text(args.source),
+            _read_text(args.answer),
+            mode=args.mode,
+            db_path=args.db,
+            retrieval_mode=args.retrieval,
+            top_k=args.top_k,
+            embedding_db_path=args.embedding_db,
+        )
+    except (OSError, RuntimeError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 
@@ -67,10 +81,25 @@ def _positive(label: str) -> bool:
     return label in {VerdictLabel.CONTRADICTED.value, VerdictLabel.UNSUPPORTED.value}
 
 
-def _evaluate_records(records: list[dict[str, Any]], mode: str, db_path: str | None) -> dict[str, Any]:
+def _evaluate_records(
+    records: list[dict[str, Any]],
+    mode: str,
+    db_path: str | None,
+    retrieval_mode: str = "full",
+    top_k: int = 3,
+    embedding_db_path: str | None = None,
+) -> dict[str, Any]:
     reports = []
     for record in records:
-        report = verify_text(record["source"], record["answer"], mode=mode, db_path=db_path)
+        report = verify_text(
+            record["source"],
+            record["answer"],
+            mode=mode,
+            db_path=db_path,
+            retrieval_mode=retrieval_mode,
+            top_k=top_k,
+            embedding_db_path=embedding_db_path,
+        )
         reports.append((record, report))
 
     total = correct = tp = fp = fn = tn = 0
@@ -124,8 +153,15 @@ def _evaluate_records(records: list[dict[str, Any]], mode: str, db_path: str | N
 def _eval_command(args: argparse.Namespace) -> int:
     try:
         records = [json.loads(line) for line in Path(args.dataset).read_text(encoding="utf-8").splitlines() if line.strip()]
-        metrics = _evaluate_records(records, args.mode, args.db)
-    except (OSError, KeyError, json.JSONDecodeError, ValueError) as error:
+        metrics = _evaluate_records(
+            records,
+            args.mode,
+            args.db,
+            retrieval_mode=args.retrieval,
+            top_k=args.top_k,
+            embedding_db_path=args.embedding_db,
+        )
+    except (OSError, RuntimeError, KeyError, json.JSONDecodeError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     output = json.dumps(metrics, indent=2, sort_keys=True)

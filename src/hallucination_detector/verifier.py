@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -24,9 +25,18 @@ from .schemas import (
     VerdictLabel,
     VerificationReport,
 )
+from .retrieval import (
+    DEFAULT_EMBEDDING_MODEL,
+    EmbeddingBackend,
+    RetrievedChunk,
+    SQLiteEmbeddingStore,
+    SemanticRetriever,
+    SentenceTransformerBackend,
+)
 
 
 PROMPT_VERSION = "v1"
+logger = logging.getLogger(__name__)
 _CONTENT_STOPWORDS = {"a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "had", "has", "have", "in", "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "were", "with"}
 
 
@@ -93,6 +103,36 @@ def _build_deterministic_verdict(claim: Claim, source_text: str) -> ClaimVerdict
         evidence=evidence,
         deterministic_findings=findings,
     )
+
+
+def _remap_evidence(verdict: ClaimVerdict, hits: list[RetrievedChunk], separator: str = "\n\n") -> ClaimVerdict:
+    """Map evidence offsets from retrieved context back to source offsets."""
+    offsets: list[tuple[int, int, int]] = []
+    cursor = 0
+    for index, hit in enumerate(hits):
+        start = cursor
+        end = cursor + len(hit.chunk.text)
+        offsets.append((start, end, hit.chunk.start_char))
+        cursor = end + (len(separator) if index < len(hits) - 1 else 0)
+
+    remapped = []
+    for evidence in verdict.evidence:
+        if evidence.start_char is None or evidence.end_char is None:
+            remapped.append(evidence)
+            continue
+        for context_start, context_end, source_start in offsets:
+            if context_start <= evidence.start_char <= evidence.end_char <= context_end:
+                remapped.append(
+                    SourceSpan(
+                        start_char=source_start + evidence.start_char - context_start,
+                        end_char=source_start + evidence.end_char - context_start,
+                        quote=evidence.quote,
+                    )
+                )
+                break
+        else:
+            remapped.append(evidence)
+    return verdict.model_copy(update={"evidence": remapped})
 
 
 class MockVerifier:
@@ -225,12 +265,21 @@ def verify_text(
     db_path: str | None = None,
     provider: VerifierProvider | None = None,
     model: str | None = None,
+    retrieval_mode: str = "full",
+    top_k: int = 3,
+    embedding_model: str = DEFAULT_EMBEDDING_MODEL,
+    embedding_db_path: str | None = None,
+    embedding_backend: EmbeddingBackend | None = None,
 ) -> VerificationReport:
     """Verify an answer and return a typed report."""
     if not source_text.strip():
         raise ValueError("source_text must not be empty")
     if not answer_text.strip():
         raise ValueError("answer_text must not be empty")
+    if retrieval_mode not in {"full", "semantic"}:
+        raise ValueError("retrieval_mode must be 'full' or 'semantic'")
+    if top_k <= 0:
+        raise ValueError("top_k must be greater than zero")
 
     started = time.perf_counter()
     source_hash = _hash_text(source_text)
@@ -238,6 +287,8 @@ def verify_text(
     claims = split_claims(answer_text)
     active_provider = provider or _provider_for_mode(mode, model)
     cache = VerificationCache(db_path) if db_path else None
+    cache_mode = f"{mode}:{retrieval_mode}"
+    cache_model = f"{active_provider.model_name}:{embedding_model}" if retrieval_mode == "semantic" else active_provider.model_name
     verdicts: list[ClaimVerdict] = []
     missing_claims: list[Claim] = []
     cached_by_id: dict[str, ClaimVerdict] = {}
@@ -245,25 +296,53 @@ def verify_text(
     for claim in claims:
         claim_hash = _hash_text(claim.text)
         if cache:
-            cached = cache.get(source_hash, answer_hash, claim_hash, mode, active_provider.model_name, PROMPT_VERSION)
+            cached = cache.get(source_hash, answer_hash, claim_hash, cache_mode, cache_model, PROMPT_VERSION)
             if cached:
                 cached_by_id[claim.id] = cached.model_copy(update={"from_cache": True})
                 continue
         missing_claims.append(claim)
 
-    fresh = active_provider.verify(source_text, missing_claims) if missing_claims else []
-    fresh_by_id = {verdict.claim.id: verdict for verdict in fresh}
+    if retrieval_mode == "semantic" and missing_claims:
+        backend = embedding_backend or SentenceTransformerBackend(embedding_model)
+        embedding_store = SQLiteEmbeddingStore(embedding_db_path) if embedding_db_path else None
+        retriever = SemanticRetriever(backend, embedding_store)
+        fresh_by_id: dict[str, ClaimVerdict] = {}
+        for claim in missing_claims:
+            hits = retriever.search(source_text, claim.text, top_k=top_k)
+            context = "\n\n".join(hit.chunk.text for hit in hits)
+            if not context:
+                context = source_text
+                hits = []
+            local_verdicts = active_provider.verify(context, [claim])
+            verdict = local_verdicts[0]
+            fresh_by_id[claim.id] = _remap_evidence(verdict, hits)
+        if embedding_store:
+            embedding_store.close()
+    else:
+        fresh = active_provider.verify(source_text, missing_claims) if missing_claims else []
+        fresh_by_id = {verdict.claim.id: verdict for verdict in fresh}
     for claim in claims:
         verdict = cached_by_id.get(claim.id) or fresh_by_id[claim.id]
         verdicts.append(verdict)
         if cache and claim.id in fresh_by_id:
-            cache.put(source_hash, answer_hash, _hash_text(claim.text), mode, active_provider.model_name, PROMPT_VERSION, verdict)
+            cache.put(source_hash, answer_hash, _hash_text(claim.text), cache_mode, cache_model, PROMPT_VERSION, verdict)
 
     summary = {label.value: sum(verdict.label == label for verdict in verdicts) for label in VerdictLabel}
+    logger.info(
+        "verification_complete provider=%s retrieval=%s claims=%d latency_ms=%.3f",
+        active_provider.provider_name,
+        retrieval_mode,
+        len(verdicts),
+        (time.perf_counter() - started) * 1000,
+    )
     return VerificationReport(
         source_hash=source_hash,
         answer_hash=answer_hash,
-        provider=active_provider.provider_name,
+        provider=(
+            active_provider.provider_name
+            if retrieval_mode == "full"
+            else f"{active_provider.provider_name}+{retrieval_mode}"
+        ),
         model=active_provider.model_name,
         verdicts=verdicts,
         summary=summary,

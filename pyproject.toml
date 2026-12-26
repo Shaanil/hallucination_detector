@@ -22,6 +22,10 @@ documents = [
     "pypdf",
     "python-docx",
 ]
+embeddings = [
+    "numpy",
+    "sentence-transformers",
+]
 
 [project.scripts]
 hallucination-detector = "hallucination_detector.cli:main"
